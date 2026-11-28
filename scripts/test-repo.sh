@@ -309,7 +309,11 @@ else
             DEPS_IN="mkdir -p /tmp/vero-repo && cp /tmp/vero-ready/*.\$(xbps-uhelper arch).xbps /tmp/vero-repo/ && xbps-rindex -a /tmp/vero-repo/*.xbps > /dev/null && xbps-install -y -R /tmp/vero-repo $APP_NAME > /dev/null && xbps-remove -y $APP_NAME > /dev/null && rm -rf /tmp/vero-repo" ;;
         opensuse*)
             TARGETS=rpm
-            SETUP="zypper -n -q install curl gzip > /dev/null"
+            # Tumbleweed's image is months behind its repository, and a
+            # package installed today can need more than what the image
+            # holds: GTK 4 a newer GLib than the image's, which install does
+            # not update. Tumbleweed is brought up to date with dup.
+            SETUP="zypper -n -q refresh > /dev/null && zypper -n -q dup --no-recommends > /dev/null && zypper -n -q install curl gzip > /dev/null"
             XSETUP="zypper -n -q install xorg-x11-server-Xvfb xwd xdpyinfo > /dev/null"
             CHECK="$CHECK && rpm -qi $APP_NAME | grep -A1 '^Signature' | grep -q RSA"
             UPDATE="zypper -n -q refresh > /dev/null && zypper -n -q update > /dev/null"
