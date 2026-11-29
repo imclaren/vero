@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -22,6 +23,8 @@ type Plan struct {
 	// Worker is the worker built for each system and processor the app is
 	// packaged for, which vero ship needs to have passed before it starts.
 	Worker []PlanStep `json:"worker,omitempty"`
+	// Skip are the systems tested only when asked for ([test] skip).
+	Skip []string `json:"skip,omitempty"`
 }
 
 // PlanStep is one installer or one system's test. Why is what is missing
@@ -55,6 +58,7 @@ func planFor(a *App) Plan {
 	p := Plan{Name: a.Name}
 	if a.Test != nil {
 		p.Profile = a.Test.Env["VERO_PROFILE"]
+		p.Skip = a.Test.Skip
 	}
 	built := map[string]bool{}
 	for _, t := range possibleTargets(a) {
@@ -128,7 +132,7 @@ func (p Plan) Text() string {
 	list := func(heading string, steps []PlanStep, ok bool) {
 		var names []string
 		for _, s := range steps {
-			if s.OK == ok {
+			if s.OK == ok && !(heading == "tests and records" && slices.Contains(p.Skip, s.Name)) {
 				names = append(names, s.Name)
 			}
 		}
@@ -140,6 +144,15 @@ func (p Plan) Text() string {
 	b.WriteString(workerText(p.Worker))
 	list("builds", p.Build, true)
 	list("tests and records", p.Test, true)
+	var asked []string
+	for _, s := range p.Test {
+		if s.OK && slices.Contains(p.Skip, s.Name) {
+			asked = append(asked, s.Name)
+		}
+	}
+	if len(asked) > 0 {
+		fmt.Fprintf(&b, "  %-18s %s, with --every-system; released all the same\n", "tests only", strings.Join(asked, ", "))
+	}
 	for _, s := range p.Build {
 		if !s.OK {
 			fmt.Fprintf(&b, "  %-18s %s: %s\n", "skips building", s.Name, s.Why)

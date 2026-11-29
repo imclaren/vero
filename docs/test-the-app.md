@@ -159,6 +159,19 @@ says where each system is and how long it has left. A system that
 passed before with nothing changed since is skipped. `--again` runs it
 anyway.
 
+Systems whose tests take long can be left out of every run but those that
+ask for them, and released all the same:
+
+```toml
+[test]
+# Tested only with --every-system, or when --only names them.
+skip = ["illumos", "dragonfly", "void"]
+```
+
+`vero ship --every-system` and `test-all.sh --every-system` test them
+too, and `--only illumos` tests one of them alone. Their VMs and
+snapshots stay as they are, ready for the next full run.
+
 For every day, the quick run tests Debian and Windows only, without the
 update test and the recordings:
 

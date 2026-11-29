@@ -10,6 +10,7 @@
 #                             test and without recordings
 #       [--only "debian fedora freebsd"]   just these, at either level
 #       [--skip "illumos dragonfly"]       all but these
+#       [--every-system]                   with those the app's [test] skip names
 #       [--no-vms]            only the containers and the Flatpak
 #       [--update]            the update test, from 1.0.0 to 1.0.1, in a
 #                             quick run too; the full run always has it
@@ -58,7 +59,7 @@
 # it. It exits 1 when any system failed.
 set -e
 VERO=$(cd "$(dirname "$0")/.." && pwd)
-APP="" QUICK="" ONLY="" SKIP="" NOVMS="" FIRST=8700 UPDATES="" RECORD="" AGAIN="" FRESH="" VMS=2 CONTAINERS=0 PRUNE="" STATUS=""
+APP="" QUICK="" ONLY="" SKIP="" EVERY="" NOVMS="" FIRST=8700 UPDATES="" RECORD="" AGAIN="" FRESH="" VMS=2 CONTAINERS=0 PRUNE="" STATUS=""
 while [ $# -gt 0 ]; do
     case $1 in
         --app) APP=$2; shift ;;
@@ -66,6 +67,7 @@ while [ $# -gt 0 ]; do
         --full) QUICK="" ;;
         --only) ONLY=$2; shift ;;
         --skip) SKIP=$2; shift ;;
+        --every-system) EVERY=yes ;;
         --no-vms) NOVMS=yes ;;
         --update) UPDATES=yes ;;
         --record) RECORD=yes ;;
@@ -187,6 +189,14 @@ trap 'exit 130' INT TERM
 # nothing changed.
 echo "$all" | while read -r name kind args; do
     case " $SKIP " in *" $name "*) continue ;; esac
+    # The systems the app's [test] skip names are tested only when asked
+    # for, by name or with --every-system, and released all the same.
+    if [ -z "$EVERY" ] && [ -z "$ONLY" ]; then
+        case " $APP_SKIP " in *" $name "*)
+            echo "not testing $name, which the app's [test] skip names (--every-system tests it)" >&2
+            continue ;;
+        esac
+    fi
     if [ -n "$ONLY" ]; then
         case " $ONLY " in *" $name "*) ;; *) continue ;; esac
     elif [ -n "$QUICK" ]; then

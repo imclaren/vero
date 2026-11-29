@@ -10,14 +10,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 )
 
 // shipPlan is what vero-repo plan --json says: what can be built and
 // tested on this Mac.
 type shipPlan struct {
-	Name    string `json:"name"`
-	Profile string `json:"profile"`
+	Name    string   `json:"name"`
+	Profile string   `json:"profile"`
+	Skip    []string `json:"skip"`
 	Test    []struct {
 		Name string `json:"name"`
 		OK   bool   `json:"ok"`
@@ -43,6 +45,7 @@ func ship(args []string) error {
 	noMac := fset.Bool("no-mac", false, "do not record the Mac app")
 	only := fset.String("only", "", "test only these systems, space separated, such as \"macos debian\"")
 	skip := fset.String("skip", "", "do not test these systems, space separated")
+	every := fset.Bool("every-system", false, "test every system, those that the app's [test] skip names as well")
 	version := fset.String("version", "", "the version to release (default: the patch after the newest released)")
 	notes := fset.String("notes", "", "what is new, for the Mac's update prompt")
 	upload := fset.String("upload", "", "where to rsync the site, such as user@host:/srv/myapp")
@@ -121,6 +124,9 @@ func ship(args []string) error {
 	for _, t := range plan.Test {
 		switch {
 		case !t.OK, *only != "" && !hasWord(*only, t.Name), hasWord(*skip, t.Name):
+		case !*every && *only == "" && slices.Contains(plan.Skip, t.Name):
+			// Tested only when asked for, and released all the same.
+			fmt.Printf("not testing %s, which the app's [test] skip names; --every-system tests it\n", t.Name)
 		case t.Name == "macos":
 			mac = !*noMac
 		default:

@@ -40,6 +40,11 @@ type Test struct {
 	// pictures for the install page. Other runs play the steps without
 	// recording, unless test-all.sh is given --record.
 	Record bool `toml:"record"`
+	// Skip are systems tested only when asked for, with vero ship
+	// --every-system or test-all.sh --every-system or --only: those whose
+	// emulated tests take long, say. They are packaged and released all
+	// the same.
+	Skip []string `toml:"skip"`
 }
 
 var stepKinds = []string{"call", "send", "wait", "pause", "copy"}
@@ -47,6 +52,15 @@ var stepKinds = []string{"call", "send", "wait", "pause", "copy"}
 var validEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func (t *Test) check(a *App) error {
+	for _, name := range t.Skip {
+		known := name == "macos"
+		for _, s := range testSystems {
+			known = known || s.name == name
+		}
+		if !known {
+			return fmt.Errorf("[test] skip names %q, which is not a system vero tests", name)
+		}
+	}
 	for i, step := range t.Steps {
 		n := i + 1
 		var kinds []string
@@ -176,9 +190,12 @@ func showCommand(args []string) error {
 	if a.WPF != nil {
 		exe, msix = a.WPF.Exe, a.WPF.MSIX.IdentityName
 	}
-	record := ""
-	if a.Test != nil && a.Test.Record {
-		record = "yes"
+	record, skip := "", ""
+	if a.Test != nil {
+		if a.Test.Record {
+			record = "yes"
+		}
+		skip = strings.Join(a.Test.Skip, " ")
 	}
 	file, err := filepath.Abs(*app)
 	if err != nil {
@@ -187,7 +204,7 @@ func showCommand(args []string) error {
 	for _, kv := range [][2]string{
 		{"APP_NAME", a.Name}, {"APP_DISPLAY", a.DisplayName}, {"APP_ID", a.ID},
 		{"APP_WORKER", a.Worker.Name}, {"APP_EXE", exe}, {"APP_MSIX", msix}, {"APP_TOML", file}, {"APP_DIR", a.dir},
-		{"APP_DEPS", depsKey(a.GTK)}, {"APP_RECORD", record},
+		{"APP_DEPS", depsKey(a.GTK)}, {"APP_RECORD", record}, {"APP_SKIP", skip},
 	} {
 		fmt.Printf("%s='%s'\n", kv[0], strings.ReplaceAll(kv[1], "'", `'\''`))
 	}
