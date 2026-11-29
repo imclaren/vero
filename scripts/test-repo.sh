@@ -194,7 +194,10 @@ elif [ -n "$VMSYS" ]; then
             # Just the example: an upgrade of everything takes in
             # whatever DragonFly's own repository is changing that day,
             # which has been known to remove packages the example needs.
-            XSETUP="pkg install -y tigervnc-server ImageMagick7 > /dev/null"
+            # The app's packages can bring a newer OpenSSL than the
+            # snapshot's Xvnc was built with, so Xvnc and ImageMagick are
+            # brought up to date as well, and Xvnc must find every library.
+            XSETUP="pkg install -y tigervnc-server ImageMagick7 > /dev/null && pkg upgrade -y tigervnc-server ImageMagick7 > /dev/null && ! ldd /usr/local/bin/Xvnc | grep 'not found'"
             UPDATE="pkg upgrade -y $APP_NAME > /dev/null" ;;
         illumos) PREFIX=/usr PY=/usr/bin/python3.9
             RESUME=+%m%d%H%M%Y.%S
@@ -209,7 +212,11 @@ elif [ -n "$VMSYS" ]; then
             # its repository cannot install what a newer package needs, so
             # a snapshot is made from one brought up to date, restarted
             # into its new boot environment when the update made one.
-            REFRESH="pkg update -q --accept; s=\$?; [ \$s -eq 4 ] && exit 0; [ \$s -eq 0 ] && touch /var/tmp/vero-reboot; exit \$s" ;;
+            # illumos reserves swap for all the memory a program asks for,
+            # and pkg's solver, updating a system months behind, ran out of
+            # it, so the update has 4 GB more swap. The swap is sparse,
+            # since the update needs nearly all of the disk, and goes after.
+            REFRESH="zfs list rpool/vero-swap > /dev/null 2>&1 || zfs create -s -V 4G rpool/vero-swap; swap -l | grep -q vero-swap || swap -a /dev/zvol/dsk/rpool/vero-swap; pkg update -q --accept; s=\$?; swap -d /dev/zvol/dsk/rpool/vero-swap; zfs destroy rpool/vero-swap; [ \$s -eq 4 ] && exit 0; [ \$s -eq 0 ] && touch /var/tmp/vero-reboot; exit \$s" ;;
         *) echo "unknown VM: $VMSYS (freebsd, dragonfly, netbsd, openbsd or illumos)" >&2; exit 2 ;;
     esac
     : "${SETUP:=true}"
