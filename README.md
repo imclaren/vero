@@ -254,34 +254,6 @@ Three tests have conditions:
 To test an app made with vero, rather than vero itself, see
 [Test the app](docs/test-the-app.md).
 
-## Limitations
-
-- **Everything is built on a Mac with Apple silicon.** The command, the
-  cross-compilation, the virtual machines and the notarisation all assume
-  one. A developer without such a Mac cannot build or release.
-- **Each system has its own front end.** The worker is written once, but
-  the windows are written in SwiftUI, in Python with GTK 4, and in C# with
-  WPF. A change to what a window shows is made in each front end.
-- **The worker cannot use cgo.** A Go package that needs C does not build
-  for every system, so such code must stay behind a build tag.
-- **The whole state is sent on every change.** vero sends the whole state
-  to every window each time its JSON changes. A large state is therefore
-  encoded and sent again for every small change. Data that is too large
-  for that, such as a long list, is better fetched on request through
-  `vero.Handle`.
-- **A handler holds the state's lock.** While a handler that changes the
-  state runs, no other such request is answered. Slow work must run in a
-  goroutine of its own and write its result back with `state.Do`.
-- **The lab is not tested by `vero ship`.** Android, iOS, the browser, WASI
-  and Plan 9 are packaged by `vero release`, but they are not installed,
-  tested or recorded. The worker builds for Solaris and AIX, and nothing
-  has been run on either.
-- **DragonFly and illumos are slow to test.** They run in emulated virtual
-  machines, so their part of a full run takes the longest.
-- **A lost signing key stops updates.** The first release makes the key
-  with which installed copies check updates. If the key is lost, those
-  copies never update again, so it must be backed up.
-
 ## Licence
 
 vero is released under the MIT licence. The terms are in
