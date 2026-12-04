@@ -34,30 +34,6 @@ release everything from one machine.
 [How vero works](docs/how-vero-works.md) explains the pieces in more depth
 and ends with a glossary.
 
-## When to use it and when not to
-
-Use it when all of the following are true:
-
-- the app's work can be written in Go and run without cgo;
-- the app should look native on each desktop system, rather than draw one
-  interface of its own everywhere;
-- the developer works on a Mac with Apple silicon, from which every
-  system is built, tested and released.
-
-Do not use it in these cases:
-
-- **The window must be written only once.** Each system has its own front
-  end in its own language and toolkit. `vero new` writes a starter for
-  each, and the developer adapts all three.
-- **The worker needs C libraries.** The worker must build without cgo on
-  every system. Code that is specific to one system goes behind a build
-  tag or into the [kit](kit/README.md).
-- **The release is built on Linux or Windows.** The tools, the tests and
-  the signing all run on a Mac.
-- **Mobile, the browser, WASI or Plan 9 are the main targets.** These build
-  and run, but `vero ship` does not test or record them (see
-  [the lab](docs/lab.md)).
-
 ## Installation
 
 vero needs a Mac with Apple silicon, [Homebrew](https://brew.sh), Go
