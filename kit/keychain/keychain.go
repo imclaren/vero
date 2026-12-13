@@ -11,6 +11,11 @@
 // identity in development and in a release, and it reads its own secrets
 // silently from one version to the next. A binary built by `go run`, signed
 // by nothing but its own hash, is asked about after every build.
+//
+// On iOS an item can be read from the first unlock after a restart, also
+// while the phone is locked, so that an app started in the background for
+// a refresh or a push can read its sign-in. Before that first unlock, Load
+// returns ErrDeviceLocked, which is not the same as nothing kept.
 package keychain
 
 import (
@@ -23,6 +28,12 @@ import (
 
 // ErrNotFound is a secret that is not there.
 var ErrNotFound = errors.New("not in the keychain")
+
+// ErrDeviceLocked is a secret that is there but cannot be read yet: on
+// iOS, before the first unlock after a restart. It is not a secret that
+// is missing, so a caller that keeps a sign-in must not take it as
+// signed out, and should try again once the device has been unlocked.
+var ErrDeviceLocked = errors.New("The keychain cannot be read until the device has been unlocked.")
 
 // Available says whether this build can use the keychain.
 func Available() bool { return available }
@@ -53,6 +64,7 @@ func (it Item) Load() ([]byte, error) {
 	}
 	data, err := get(it.service(), it.Account)
 	if err == nil {
+		reaccess(it.service(), it.Account)
 		return data, nil
 	}
 	if !errors.Is(err, ErrNotFound) {

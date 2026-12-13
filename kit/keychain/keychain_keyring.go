@@ -32,6 +32,9 @@ func set(service, account string, data []byte) error {
 	return keyring.Set(service, account, string(data))
 }
 
+// reaccess is for iOS alone.
+func reaccess(string, string) {}
+
 func del(service, account string) error {
 	err := keyring.Delete(service, account)
 	if errors.Is(err, keyring.ErrNotFound) {

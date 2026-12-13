@@ -20,6 +20,17 @@ static CFMutableDictionaryRef query(const char *service, const char *account) {
 	return q;
 }
 
+// On iOS an item is readable from the first unlock after a restart until
+// the next restart, and not only while the device is unlocked, which is the
+// system's default. An app that the system starts in the background, for a
+// refresh or a push, can then read its sign-in while the phone is locked.
+// The Mac's login keychain has no such setting.
+static void kc_access(CFMutableDictionaryRef d) {
+#if TARGET_OS_IPHONE
+	CFDictionarySetValue(d, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlock);
+#endif
+}
+
 static OSStatus kc_get(const char *service, const char *account, CFDataRef *out) {
 	CFMutableDictionaryRef q = query(service, account);
 	CFDictionarySetValue(q, kSecReturnData, kCFBooleanTrue);
@@ -35,15 +46,34 @@ static OSStatus kc_set(const char *service, const char *account, const void *dat
 	CFMutableDictionaryRef change = CFDictionaryCreateMutable(NULL, 0,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFDictionarySetValue(change, kSecValueData, d);
+	kc_access(change);
 	OSStatus st = SecItemUpdate(q, change);
 	if (st == errSecItemNotFound) {
 		CFDictionarySetValue(q, kSecValueData, d);
+		kc_access(q);
 		st = SecItemAdd(q, NULL);
 	}
 	CFRelease(change);
 	CFRelease(q);
 	CFRelease(d);
 	return st;
+}
+
+// kc_reaccess gives an item kept by an earlier version the access that
+// kc_set gives a new one. It does nothing on the Mac.
+static OSStatus kc_reaccess(const char *service, const char *account) {
+#if TARGET_OS_IPHONE
+	CFMutableDictionaryRef q = query(service, account);
+	CFMutableDictionaryRef change = CFDictionaryCreateMutable(NULL, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	kc_access(change);
+	OSStatus st = SecItemUpdate(q, change);
+	CFRelease(change);
+	CFRelease(q);
+	return st;
+#else
+	return errSecSuccess;
+#endif
 }
 
 static OSStatus kc_del(const char *service, const char *account) {
@@ -84,6 +114,16 @@ func get(service, account string) ([]byte, error) {
 	return C.GoBytes(unsafe.Pointer(C.CFDataGetBytePtr(out)), C.int(C.CFDataGetLength(out))), nil
 }
 
+// reaccess gives an item kept by an earlier version the access that set
+// gives a new one, so that it too can be read while the phone is locked.
+// A failure is not reported: the item is still readable as it was.
+func reaccess(service, account string) {
+	s, a := C.CString(service), C.CString(account)
+	defer C.free(unsafe.Pointer(s))
+	defer C.free(unsafe.Pointer(a))
+	C.kc_reaccess(s, a)
+}
+
 func set(service, account string, data []byte) error {
 	s, a := C.CString(service), C.CString(account)
 	defer C.free(unsafe.Pointer(s))
@@ -109,6 +149,9 @@ func del(service, account string) error {
 func failure(st C.OSStatus) error {
 	if st == C.errSecItemNotFound {
 		return ErrNotFound
+	}
+	if st == C.errSecInteractionNotAllowed {
+		return ErrDeviceLocked
 	}
 	msg := "OSStatus"
 	if m := C.kc_message(st); m != nil {

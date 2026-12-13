@@ -8,3 +8,4 @@ const available = false
 func get(string, string) ([]byte, error) { return nil, ErrNotFound }
 func set(string, string, []byte) error   { return ErrNotFound }
 func del(string, string) error           { return ErrNotFound }
+func reaccess(string, string)            {}
