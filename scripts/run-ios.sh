@@ -6,6 +6,17 @@
 #
 # Needs Xcode, for the Simulator and its SDK.  No signing identity and no
 # device: the Simulator takes an unsigned bundle.
+
+# Runs that use a simulator take turns, across every project on this Mac,
+# since two at once overload it and stop each other. The lock is freed when
+# this script ends, however it ends.
+if [ -z "${SIMULATOR_TURN:-}" ] && [ "${1:-}" = "--test" ]; then
+	turn="$HOME/Library/Caches/simulator-tests.lock"
+	lockf -s -k -t 0 "$turn" true || echo "Another project is using the simulators. This run waits for its turn." >&2
+	export SIMULATOR_TURN=1
+	exec lockf -k "$turn" sh "$0" "$@"
+fi
+
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DEVICE=${DEVICE:-"iPhone 17 Pro"}
