@@ -32,8 +32,8 @@ let package = Package(
         // it and nobody has to build one.
         !localCVero ? .binaryTarget(
             name: "CVero",
-            url: "https://github.com/imclaren/vero/releases/download/v0.18.1/CVero.xcframework.zip",
-            checksum: "ae7469843d22e4023f3fdb4b693624e23e6b045fcf76f32f6b333b11b3641ca3"
+            url: "https://github.com/imclaren/vero/releases/download/v0.19.0/CVero.xcframework.zip",
+            checksum: "2791c06208b679b6aec822a3e69669393a45f45afa41118eb57e13d163acd73a"
         ) : .binaryTarget(name: "CVero", path: "dist/CVero.xcframework"),
         .target(name: "Vero", dependencies: ["CVero"]),
         .target(name: "VeroUpdates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
