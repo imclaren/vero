@@ -13,7 +13,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$DIST" "$TMP/hdr"
 # As build-all.sh does: Go 1.26 keeps the archive linkable on macOS 12.
-export GOTOOLCHAIN=${MACOS_GOTOOLCHAIN:-go1.26.0}
+export GOTOOLCHAIN=${MACOS_GOTOOLCHAIN:-go1.26.12}
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-11.0}
 cd "$ROOT"
 CGO_ENABLED=1 GOARCH=arm64 go build -buildmode=c-archive -o "$TMP/libvero-arm64.a" ./cshim

@@ -80,7 +80,7 @@ if [ "$CSHIM" != none ]; then
     # and an application targeting 12 then fails to link against them.  Pinned
     # here so a release cannot quietly drop macOS 12 users because of whichever Go
     # happened to be on the PATH.
-    export GOTOOLCHAIN=${MACOS_GOTOOLCHAIN:-go1.26.0}
+    export GOTOOLCHAIN=${MACOS_GOTOOLCHAIN:-go1.26.12}
     export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-11.0}
     CGO_ENABLED=1 GOARCH=arm64 \
         go build -buildmode=c-archive -o "$DIST/libvero-arm64.a" "$CSHIM"
