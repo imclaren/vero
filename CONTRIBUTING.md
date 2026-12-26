@@ -21,6 +21,7 @@ go test -race ./...                             # the worker, the router and the
 (cd cmd/vero-repo && go test ./...)             # the packaging
 (cd bindings/python && python3 -m unittest)     # the Python binding, against a real worker
 swift build                                     # the Swift package compiles
+swift test                                      # the Swift package's tests
 ```
 
 The slower ones, for a change to a binding, a starter, or the protocol:

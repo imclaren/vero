@@ -37,5 +37,6 @@ let package = Package(
         ) : .binaryTarget(name: "CVero", path: "dist/CVero.xcframework"),
         .target(name: "Vero", dependencies: ["CVero"]),
         .target(name: "VeroUpdates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
+        .testTarget(name: "VeroTests", dependencies: ["Vero"]),
     ]
 )

@@ -117,16 +117,19 @@ public struct VeroWorkerBundle {
         let writable = try writableURL()
 
         try removeSuperseded(besides: writable)
+        try place(bundled: bundled, writable: writable, useBundle: shouldUseBundle)
+        return writable
+    }
 
-        let replace = shouldUseBundle
-            || shouldReplace(bundled: bundled, writable: writable)
-
-        if replace {
+    /// Copies the bundled worker to writable when it should replace what is
+    /// there. Apart from prepare() so that the tests can give it folders of
+    /// their own and say whether this is a debug build.
+    func place(bundled: URL, writable: URL, useBundle: Bool) throws {
+        if useBundle || shouldReplace(bundled: bundled, writable: writable) {
             try copy(from: bundled, to: writable)
         } else {
             log("using the worker already on disk: \(writable.path)")
         }
-        return writable
     }
 
     /// Replaces the on-disk worker with the bundled one unconditionally.
@@ -215,6 +218,38 @@ public struct VeroWorkerBundle {
         #endif
     }
 
+    /// Whether the bundled worker should replace the one on disk.
+    ///
+    /// The two workers are tens of megabytes each, and reading and hashing
+    /// both took 60 ms warm and 115 ms cold at every launch, before the
+    /// worker could start. So the decision is kept in a record beside the
+    /// copy (see ``CopyRecord``), and a launch at which neither file has
+    /// changed since then reuses it after a few calls to stat, reading
+    /// neither file.
+    ///
+    /// Size and times are enough here, rather than a hash, for these
+    /// reasons:
+    ///
+    /// * The bundled worker is inside the signed application. An update
+    ///   replaces the bundle, which gives the worker a new inode and almost
+    ///   always a new size or modification time, and any change at all
+    ///   means that the record no longer matches and the files are
+    ///   compared again.
+    /// * The copy is in a folder that only this app writes. Its record holds
+    ///   its inode and its status-change time as well as its size and
+    ///   modification time. Replacing the file changes its inode, and
+    ///   writing to it or setting its times changes its status-change time,
+    ///   which only the kernel sets: a program that is not root cannot put
+    ///   it back. So a copy that was changed in place, by a self-update, a
+    ///   damaged disk or anything else, never matches its record.
+    /// * The record is written only after a copy that succeeded, or after
+    ///   the files were compared in full, and it is removed before the copy
+    ///   is touched. A copy that was interrupted leaves no record, and the
+    ///   next launch compares in full.
+    ///
+    /// Anything that can rewrite the record can rewrite the copy in the same
+    /// folder as well, so the record adds no way in. Code signing, not this
+    /// check, answers whether a worker is hostile.
     private func shouldReplace(bundled: URL, writable: URL) -> Bool {
         if !FileManager.default.fileExists(atPath: writable.path) {
             log("no worker on disk yet")
@@ -224,8 +259,37 @@ public struct VeroWorkerBundle {
             log("the worker on disk is unusable, replacing it")
             return true
         }
-        let differs = sha256(bundled) != sha256(writable)
-        if !differs { return false }
+
+        let record = CopyRecord.read(for: writable)
+        let bundledNow = CopyRecord.Stamp(of: bundled, withChangeTime: false)
+        let copyNow = CopyRecord.Stamp(of: writable, withChangeTime: true)
+        let bundleUnchanged = record != nil && bundledNow != nil && record?.bundled == bundledNow
+        let copyUnchanged = record != nil && copyNow != nil && record?.copy == copyNow
+
+        if let record, bundleUnchanged, copyUnchanged {
+            // Neither file has changed since the last decision, which
+            // therefore still holds.
+            if record.same || replace == .whenNewer { return false }
+            log("the worker on disk differs from the bundled one, replacing it")
+            return true
+        }
+        if record != nil, !bundleUnchanged, replace == .whenDifferent {
+            // A new bundle, which is a new app. Copying costs less than
+            // reading both files to find out whether the copy could stay.
+            log("the bundled worker has changed since it was copied, replacing the one on disk")
+            return true
+        }
+
+        // No record, or the copy has changed while the bundle has not: look
+        // at the contents. The bundled worker's hash is in the record when
+        // it was worked out before, and the bundle has not changed since.
+        let bundledHash = bundleUnchanged ? (record?.bundledHash ?? sha256(bundled)) : sha256(bundled)
+        let writableHash = sha256(writable)
+        let differs = bundledHash == nil || bundledHash != writableHash
+        if !differs {
+            remember(bundled: bundledNow, copy: copyNow, same: true, bundledHash: bundledHash, at: writable)
+            return false
+        }
         if replace == .whenDifferent {
             log("the worker on disk differs from the bundled one, replacing it")
             return true
@@ -236,10 +300,9 @@ public struct VeroWorkerBundle {
 
         switch (onDisk, inBundle) {
         case (nil, nil):
-            // Neither can say, so there is no version to compare. Fall back to
-            // content equality, which is right while neither can describe
-            // itself.
-            if let a = sha256(bundled), let b = sha256(writable), a == b { return false }
+            // Neither can say, so there is no version to compare. Content
+            // equality, found above to be false, decides, which is right
+            // while neither can describe itself.
             log("neither worker reports a version and they differ")
             return true
 
@@ -254,6 +317,7 @@ public struct VeroWorkerBundle {
             // on disk is the newer. Keeping it stops a downgrade dragging a
             // client backwards.
             log("the bundled worker predates -version, keeping the one on disk")
+            remember(bundled: bundledNow, copy: copyNow, same: false, bundledHash: bundledHash, at: writable)
             return false
 
         case let (disk?, bundle?):
@@ -264,15 +328,22 @@ public struct VeroWorkerBundle {
             // Kept, although it is not the bundled one: said plainly, since
             // an app beside an older worker lacks whatever is newer.
             log("keeping the worker on disk (\(disk)), which differs from the bundled one (\(bundle)); replace: .whenDifferent would replace it")
+            remember(bundled: bundledNow, copy: copyNow, same: false, bundledHash: bundledHash, at: writable)
             return false
         }
     }
 
     private func copy(from bundled: URL, to writable: URL) throws {
+        // The record goes first, so that a copy that is interrupted is never
+        // taken for a complete one.
+        CopyRecord.remove(for: writable)
         if FileManager.default.fileExists(atPath: writable.path) {
             // Why it is being replaced was logged by whatever decided to.
             try? FileManager.default.removeItem(at: writable)
         }
+        // Taken before the copy, so that a bundle replaced while it is copied
+        // does not match the record afterwards.
+        let bundledStamp = CopyRecord.Stamp(of: bundled, withChangeTime: false)
         do {
             try FileManager.default.copyItem(at: bundled, to: writable)
             try FileManager.default.setAttributes(
@@ -284,15 +355,111 @@ public struct VeroWorkerBundle {
             try? FileManager.default.removeItem(at: writable)
             throw VeroWorkerBundleError.copiedWorkerIsUnusable(writable.path)
         }
+        remember(bundled: bundledStamp,
+                 copy: CopyRecord.Stamp(of: writable, withChangeTime: true),
+                 same: true, bundledHash: nil, at: writable)
         log("copied the worker from the bundle to \(writable.path)")
     }
 
-    private func sha256(_ url: URL) -> String? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    /// Writes the record of a decision about these two files. Without a
+    /// stamp of each there is nothing to write, and the next launch compares
+    /// them in full.
+    private func remember(bundled: CopyRecord.Stamp?, copy: CopyRecord.Stamp?,
+                          same: Bool, bundledHash: String?, at writable: URL) {
+        guard let bundled, let copy else { return }
+        CopyRecord(bundled: bundled, copy: copy, same: same, bundledHash: bundledHash)
+            .write(for: writable)
+    }
+
+    /// The file's SHA-256, read a megabyte at a time rather than whole.
+    func sha256(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        do {
+            // nil, or empty, at the end of the file.
+            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+                hasher.update(data: chunk)
+            }
+        } catch {
+            return nil
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private func log(_ message: String) { print("vero: \(message)") }
+}
+
+// MARK: - The record of the copy
+
+/// What was decided about the copy on disk, and the two files about which
+/// it was decided, kept in a small file beside the copy.
+///
+/// When both files still have the stamps recorded here, the decision still
+/// holds, and the launch reads neither file. shouldReplace says why stamps
+/// are enough.
+struct CopyRecord: Codable, Equatable {
+
+    /// What stat says about a file: enough to tell that it has been
+    /// replaced or changed, without reading it.
+    struct Stamp: Codable, Equatable {
+        var inode: UInt64
+        var size: Int64
+        /// The modification time, in nanoseconds since 1970.
+        var modified: Int64
+        /// The status-change time, in nanoseconds since 1970, which only the
+        /// kernel sets. Zero for the bundled worker, whose bundle is replaced
+        /// whole by an update and checked by code signing.
+        var changed: Int64
+
+        init(inode: UInt64, size: Int64, modified: Int64, changed: Int64) {
+            self.inode = inode
+            self.size = size
+            self.modified = modified
+            self.changed = changed
+        }
+
+        init?(of url: URL, withChangeTime: Bool) {
+            var st = stat()
+            guard stat(url.path, &st) == 0 else { return nil }
+            inode = UInt64(st.st_ino)
+            size = Int64(st.st_size)
+            modified = Int64(st.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_mtimespec.tv_nsec)
+            changed = withChangeTime
+                ? Int64(st.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(st.st_ctimespec.tv_nsec)
+                : 0
+        }
+    }
+
+    var bundled: Stamp
+    var copy: Stamp
+    /// Whether the copy is the same as the bundled worker. False only when
+    /// replace: .whenNewer kept a copy that differs, such as one that
+    /// updated itself.
+    var same: Bool
+    /// The bundled worker's SHA-256, when it was worked out, so that a copy
+    /// that changes later is compared without reading the bundle again.
+    var bundledHash: String?
+
+    static func url(for writable: URL) -> URL {
+        writable.deletingLastPathComponent()
+            .appendingPathComponent(writable.lastPathComponent + ".copied.json")
+    }
+
+    static func read(for writable: URL) -> CopyRecord? {
+        guard let data = try? Data(contentsOf: url(for: writable)) else { return nil }
+        return try? JSONDecoder().decode(CopyRecord.self, from: data)
+    }
+
+    /// Written whole or not at all, so that a record is never half there.
+    func write(for writable: URL) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        try? data.write(to: CopyRecord.url(for: writable), options: .atomic)
+    }
+
+    static func remove(for writable: URL) {
+        try? FileManager.default.removeItem(at: url(for: writable))
+    }
 }
 
 // MARK: - Checks, usable on their own

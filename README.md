@@ -196,6 +196,7 @@ go test -race ./...                             # the worker, the router and the
 (cd kit && go test ./...)                       # the kit
 (cd bindings/python && python3 -m unittest)     # the Python binding, against a real worker
 swift build                                     # the Swift package compiles
+swift test                                      # the Swift package's tests
 go test -run Wasm .                             # the WASI worker, under wasmtime
 GOOS=js GOARCH=wasm go test -run InThisProcess \
     -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" .   # the in-process worker, in node
@@ -203,6 +204,16 @@ GOOS=js GOARCH=wasm go test -run InThisProcess \
 
 The WASI test runs only when wasmtime is installed, and the last command
 needs node.
+
+The following command measures how long the Mac app's check of its worker
+takes at launch, with workers of 50 MB, as it was before the check kept a
+record of its copy and as it is now. It prints the median of 15 runs with
+the files in memory. On a Mac with Apple silicon it gave 56 to 128 ms
+before and 0.14 to 0.71 ms now, over four runs.
+
+```bash
+VERO_BENCH=1 swift test -c release --filter Benchmark
+```
 
 The following slower commands are for a change to a binding, a starter or
 the protocol. They were not run for this page, because they build every
